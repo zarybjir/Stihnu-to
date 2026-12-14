@@ -6,7 +6,6 @@ import android.appwidget.AppWidgetManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
-import android.os.SystemClock
 import android.view.View
 import android.widget.RemoteViews
 import java.time.Instant
@@ -174,10 +173,9 @@ object WidgetUpdater {
             val (delayText, delayColor) = delayInfo(d)
             v.setTextViewText(delayIds[i], delayText)
             v.setTextColor(delayIds[i], delayColor)
-            // Countdown ticks inside the launcher — no wake-ups needed from us.
-            val base = SystemClock.elapsedRealtime() + (d.timeMs - now)
-            v.setChronometer(cdIds[i], base, null, true)
-            v.setChronometerCountDown(cdIds[i], true)
+            // Minutes only. A Chronometer can render nothing but MM:SS, so the
+            // countdown is written out here and redrawn once a minute instead.
+            v.setTextViewText(cdIds[i], minutesLabel(d.timeMs - now))
             v.setTextColor(cdIds[i], if (d.canceled) C_MISS else C_TEXT)
         }
         hideRowsFrom(v, list.size)
@@ -192,16 +190,30 @@ object WidgetUpdater {
     }
 
     /**
-     * When the first shown departure has gone, redraw from cache so the list
-     * moves on. Inexact alarm — fine for this, and needs no extra permission.
+     * Redraws the widget when a shown departure has gone (so the list moves
+     * on) and whenever a displayed minute is about to change — without a
+     * Chronometer nothing ticks on its own any more.
+     *
+     * RTC rather than RTC_WAKEUP: a sleeping phone shows no widget, so these
+     * redraws wait for the next wake-up instead of costing battery. PID times
+     * fall on whole minutes, so in practice all rows flip together and this is
+     * one alarm a minute.
      */
     private fun scheduleRerender(c: Context) {
         val now = System.currentTimeMillis()
         var next = Long.MAX_VALUE
         for (id in widgetIds(c)) {
             val card = Store.card(c, Store.widgetCard(c, id)) ?: continue
-            val first = visible(card, Store.departures(c, card.stopName), now).firstOrNull() ?: continue
-            next = minOf(next, first.timeMs + GRACE_MS + 1_000L)
+            val shown = visible(card, Store.departures(c, card.stopName), now)
+            if (shown.isEmpty()) continue
+            next = minOf(next, shown[0].timeMs + GRACE_MS + 1_000L)
+            for (d in shown) {
+                val remaining = d.timeMs - now
+                if (remaining <= 0L) continue
+                // The label drops a minute once the remainder crosses the next
+                // whole minute below it.
+                next = minOf(next, now + (remaining % 60_000L) + 1_000L)
+            }
         }
         val am = c.getSystemService(AlarmManager::class.java) ?: return
         val pi = PendingIntent.getBroadcast(
@@ -212,7 +224,7 @@ object WidgetUpdater {
         if (next == Long.MAX_VALUE) {
             am.cancel(pi)
         } else {
-            am.set(AlarmManager.RTC, maxOf(next, now + 15_000L), pi)
+            am.set(AlarmManager.RTC, maxOf(next, now + 10_000L), pi)
         }
     }
 
@@ -238,6 +250,19 @@ object WidgetUpdater {
             Intent(c, DepartureWidget::class.java).setAction(ACTION_REFRESH),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
+
+    /**
+     * Whole minutes left, rounded down — the same figure the app's cards show.
+     * Anything under a minute reads "teď" rather than "0 min".
+     */
+    private fun minutesLabel(remainingMs: Long): String {
+        val min = Math.floorDiv(remainingMs, 60_000L)
+        return when {
+            min < 0L -> "teď"
+            min == 0L -> "teď"
+            else -> "$min min"
+        }
+    }
 
     private fun clock(ms: Long): String =
         hhmm.format(Instant.ofEpochMilli(ms).atZone(ZoneId.systemDefault()))

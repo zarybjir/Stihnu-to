@@ -10,8 +10,8 @@ Instaluje se jako APK, bez Play Storu.
   karet a nastavení do Androidu a předání stažených odjezdů widgetu.
   V normálním prohlížeči se nic nemění.
 - **Widget** (4×3, dá se zmenšit i zvětšit) — jedna karta, až 5 nejbližších
-  odjezdů: linka v barvě PID, směr, zpoždění, čas a **živý odpočet**
-  (běží sám, bez stahování dat).
+  odjezdů: linka v barvě PID, směr, zpoždění, čas a **odpočet v minutách**
+  (přepočítává se sám, bez stahování dat).
 
 ### Jak se widget obnovuje
 
@@ -19,6 +19,7 @@ Instaluje se jako APK, bez Play Storu.
 |---|---|
 | máš otevřenou aplikaci | widget dostává data z aplikace, žádné dotazy navíc |
 | klepneš na ↻ | okamžitě stáhne nové odjezdy z Golemia |
+| ubyde minuta | odpočet se přepočítá z uložených dat (žádný dotaz na API) |
 | odjede první spoj | widget se překreslí z uložených dat, seznam se posune |
 | dojdou uložené odjezdy | stáhne nová data |
 | každých 30 minut | stáhne nová data (nejčastější interval, který Android dovolí) |
